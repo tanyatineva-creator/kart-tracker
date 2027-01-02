@@ -13,8 +13,10 @@ import {
 import {
   formatVenueTime,
   getDefaultRaceStart,
+  getCurrentForecastHour,
   getRaceForecastHours,
   getWeatherAt,
+  getWeatherSymbol,
   normalizeWeatherForecast,
   OPEN_METEO_URL,
   parseVenueLocalDateTime,
@@ -105,6 +107,7 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
   const [weatherMessage, setWeatherMessage] = useState('')
   const [weatherReload, setWeatherReload] = useState(0)
   const [weatherState, setWeatherState] = useState({ status: 'loading', forecast: null, error: '', trackId: '' })
+  const [currentTime, setCurrentTime] = useState(() => Date.now())
   const durationHours = Number(plan.durationHours)
   const rules = RACE_RULES[durationHours] ?? RACE_RULES[6]
   const track = TRACKS.find(item => item.id === plan.trackId) ?? TRACKS[0]
@@ -121,6 +124,13 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
   const activeForecast = forecastReady ? weatherState.forecast : null
   const raceStartTimestamp = parseVenueLocalDateTime(plan.raceStartLocal, forecastLocation.timeZone)
   const raceForecastHours = getRaceForecastHours(activeForecast, raceStartTimestamp, durationHours)
+  const forecastStartTimestamp = getCurrentForecastHour(currentTime)
+  const forecastHours = getRaceForecastHours(activeForecast, forecastStartTimestamp, durationHours)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     if (!raceSetup) return
@@ -149,7 +159,7 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
     const url = new URL(OPEN_METEO_URL)
     url.searchParams.set('latitude', forecastLocation.latitude)
     url.searchParams.set('longitude', forecastLocation.longitude)
-    url.searchParams.set('hourly', 'precipitation_probability,precipitation,rain,weather_code')
+    url.searchParams.set('hourly', 'precipitation_probability,precipitation,rain,weather_code,temperature_2m')
     url.searchParams.set('forecast_days', '16')
     url.searchParams.set('timezone', 'UTC')
     setWeatherState({ status: 'loading', forecast: null, error: '', trackId: forecastLocationKey })
@@ -443,20 +453,34 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
         <div className={styles.weatherStatus} role="status" aria-live="polite">
           {!forecastReady && (weatherState.trackId !== forecastLocationKey || weatherState.status === 'loading') && 'Loading hourly forecast…'}
           {!forecastReady && weatherState.trackId === forecastLocationKey && weatherState.status === 'error' && `Forecast unavailable: ${weatherState.error}`}
-          {forecastReady && raceStartTimestamp === null && 'Enter a valid venue-local race start to align the forecast.'}
-          {forecastReady && raceStartTimestamp !== null && (
-            raceForecastHours.some(item => item.weather)
-              ? `Forecast coverage: ${raceForecastHours.filter(item => item.weather).length}/${raceForecastHours.length} race hours. Rain risk in ${raceForecastHours.filter(item => item.weather?.rainScore >= 0.35).length} covered hours.`
-              : 'No forecast data covers this race time. Open-Meteo forecasts are available up to 16 days ahead.'
+          {forecastReady && (
+            forecastHours.some(item => item.weather)
+              ? `Current forecast · ${forecastLocationName} · ${forecastHours.filter(item => item.weather).length}/${forecastHours.length} hours available.`
+              : 'No hourly forecast data is available for the current window. Open-Meteo forecasts are available up to 16 days ahead.'
           )}
         </div>
 
-        {forecastReady && raceStartTimestamp !== null && (
-          raceForecastHours.some(item => item.weather) && (
+        {forecastReady && (
+          forecastHours.some(item => item.weather) && (
             <div className={styles.weatherTimeline}>
-              {raceForecastHours.map(({ timestamp, weather }) => (
+              {forecastHours.map(({ timestamp, weather }) => (
                 <div className={`${styles.weatherHour} ${weather?.rainScore >= 0.35 ? styles.wetHour : ''}`} key={timestamp}>
-                  <span>{formatVenueTime(timestamp, forecastLocation.timeZone, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+                  <span>{formatVenueTime(timestamp, forecastLocation.timeZone, {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hourCycle: 'h23',
+                  })}</span>
+                  <div className={styles.weatherCondition}>
+                    <span className={styles.weatherSymbol} aria-hidden="true">
+                      {getWeatherSymbol(weather?.weatherCode)}
+                    </span>
+                    <strong>
+                      {weather?.temperatureC == null ? '—' : `${Math.round(weather.temperatureC)}°C`}
+                    </strong>
+                  </div>
                   <strong>{weather ? (weather.rainScore >= 0.35 ? 'Rain risk' : 'Mostly dry') : 'No data'}</strong>
                   <small>
                     {weather?.probability !== null && weather?.probability !== undefined

@@ -7,7 +7,13 @@ import {
   TRACKS,
   validateStrategy,
 } from './strategy.js'
-import { getWeatherAt, normalizeWeatherForecast, parseVenueLocalDateTime } from './weather.js'
+import {
+  getCurrentForecastHour,
+  getWeatherAt,
+  getWeatherSymbol,
+  normalizeWeatherForecast,
+  parseVenueLocalDateTime,
+} from './weather.js'
 
 function makePlan(overrides = {}) {
   return {
@@ -183,6 +189,23 @@ test('uses precipitation data and venue time zones when normalizing forecasts', 
     new Date(parseVenueLocalDateTime('2026-04-04T08:00', 'Europe/Sofia')).toISOString(),
     '2026-04-04T05:00:00.000Z'
   )
+})
+
+test('starts weather cards at the current whole hour and normalizes temperature', () => {
+  const now = Date.UTC(2027, 0, 2, 9, 3, 42)
+  const forecast = normalizeWeatherForecast({
+    hourly: {
+      time: ['2027-01-02T09:00'],
+      temperature_2m: [12.6],
+      precipitation_probability: [20],
+      weather_code: [2],
+    },
+  })
+
+  assert.equal(getCurrentForecastHour(now), Date.UTC(2027, 0, 2, 9, 0))
+  assert.equal(forecast.hours[0].timestamp, Date.UTC(2027, 0, 2, 9, 0))
+  assert.equal(forecast.hours[0].temperatureC, 12.6)
+  assert.equal(getWeatherSymbol(forecast.hours[0].weatherCode), '🌤️')
 })
 
 test('treats missing hourly weather values as unavailable rather than dry', () => {

@@ -77,6 +77,22 @@ export function getDefaultRaceStart(timeZone) {
   return formatVenueDateTimeLocal(nextHour, timeZone)
 }
 
+export function getCurrentForecastHour(now = Date.now()) {
+  return Number.isFinite(now) ? Math.floor(now / HOUR_MS) * HOUR_MS : null
+}
+
+export function getWeatherSymbol(weatherCode) {
+  if (!Number.isFinite(weatherCode)) return '—'
+  if (weatherCode === 0) return '☀️'
+  if (weatherCode <= 2) return '🌤️'
+  if (weatherCode === 3) return '☁️'
+  if (weatherCode === 45 || weatherCode === 48) return '🌫️'
+  if ([71, 73, 75, 77, 85, 86].includes(weatherCode)) return '❄️'
+  if (weatherCode >= 95) return '⛈️'
+  if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(weatherCode)) return '🌧️'
+  return '☁️'
+}
+
 function numberAt(values, index) {
   const value = values?.[index]
   return value !== null && value !== undefined && Number.isFinite(Number(value))
@@ -103,6 +119,7 @@ export function normalizeWeatherForecast(data) {
     hourly.precipitation,
     hourly.rain,
     hourly.weather_code,
+    hourly.temperature_2m,
   ].some(Array.isArray)
   if (!hasWeatherValues) {
     throw new Error('The forecast response did not contain precipitation or weather-code data.')
@@ -118,11 +135,13 @@ export function normalizeWeatherForecast(data) {
     const precipitation = numberAt(hourly.rain, index)
       ?? numberAt(hourly.precipitation, index)
     const weatherCode = numberAt(hourly.weather_code, index)
+    const temperatureC = numberAt(hourly.temperature_2m, index)
     return {
       timestamp,
       probability,
       precipitation,
       weatherCode,
+      temperatureC,
       rainScore: scoreRain({ probability, precipitation, weatherCode }),
     }
   })
