@@ -137,7 +137,7 @@ export function getScheduleRows(stints, pitMinutes) {
   })
 }
 
-export function generateStrategy(plan) {
+export function generateStrategy(plan, { balanceRemainderToFinal = true } = {}) {
   const durationHours = Number(plan.durationHours)
   const rules = RACE_RULES[durationHours]
   const category = plan.category
@@ -226,7 +226,22 @@ export function generateStrategy(plan) {
     })
     if (!assigned) continue
 
-    return durations.map((durationMinutes, index) => ({
+    const balancedDurations = balanceRemainderToFinal
+      ? movePartialTimeToFinalStint({
+          durations,
+          driverIds: assigned.driverIds,
+          drivers,
+          kartForStint,
+          planningMinimum,
+          maxStint,
+          driverMinimum: driverLimits.minimum,
+          driverMaximum: driverLimits.maximum,
+          plan,
+          totalTrackMinutes,
+        })
+      : durations
+
+    return balancedDurations.map((durationMinutes, index) => ({
       id: `generated-${index + 1}`,
       driverId: assigned.driverIds[index],
       kartId: kartForStint[index].id,
@@ -235,6 +250,66 @@ export function generateStrategy(plan) {
   }
 
   throw new Error('No schedule fits the required changes, stint, driver-time, and closed-pit rules. Adjust the setup or edit the plan manually.')
+}
+
+function movePartialTimeToFinalStint({
+  durations,
+  driverIds,
+  drivers,
+  kartForStint,
+  planningMinimum,
+  maxStint,
+  driverMinimum,
+  driverMaximum,
+  plan,
+  totalTrackMinutes,
+}) {
+  const finalIndex = durations.length - 1
+  const totals = new Map(drivers.map(driver => [driver.id, 0]))
+  durations.forEach((duration, index) => {
+    totals.set(driverIds[index], totals.get(driverIds[index]) + duration)
+  })
+
+  for (let index = 1; index < finalIndex; index += 1) {
+    const sourceDriverId = driverIds[index]
+    const finalDriverId = driverIds[finalIndex]
+    const finalRoom = maxStint - durations[finalIndex]
+    if (durations[index] <= planningMinimum + 1e-7) continue
+    const sourceDriverRoom = sourceDriverId === finalDriverId
+      ? Number.POSITIVE_INFINITY
+      : totals.get(sourceDriverId) - driverMinimum
+    const finalDriverRoom = sourceDriverId === finalDriverId || !driverMaximum
+      ? Number.POSITIVE_INFINITY
+      : driverMaximum - totals.get(finalDriverId)
+    const amount = Math.min(
+      durations[index] - planningMinimum,
+      finalRoom,
+      sourceDriverRoom,
+      finalDriverRoom
+    )
+    if (amount <= 1e-7) continue
+
+    const trial = [...durations]
+    trial[index] = Number((trial[index] - amount).toFixed(2))
+    trial[finalIndex] = Number((trial[finalIndex] + amount).toFixed(2))
+    trial[finalIndex] = Number((
+      totalTrackMinutes - trial.slice(0, finalIndex).reduce((sum, duration) => sum + duration, 0)
+    ).toFixed(2))
+    const candidate = {
+      ...plan,
+      stints: trial.map((durationMinutes, stintIndex) => ({
+        id: `generated-${stintIndex + 1}`,
+        durationMinutes,
+        driverId: driverIds[stintIndex],
+        kartId: kartForStint[stintIndex].id,
+      })),
+    }
+    if (validateStrategy(candidate).errors.length > 0) continue
+
+    return trial
+  }
+
+  return durations
 }
 
 export function applyRainAwareStrategy(plan, forecast, raceLocation = null) {

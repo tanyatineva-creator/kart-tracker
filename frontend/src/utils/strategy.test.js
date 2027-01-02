@@ -36,7 +36,7 @@ test('generates a race-length plan within stint, stop, and kart-change rules', (
   const result = validateStrategy(plan)
   assert.deepEqual(result.errors, [])
   assert.equal(plan.stints.length - 1, 8)
-  assert.equal(result.scheduledMinutes, 240)
+  assert.ok(Math.abs(result.scheduledMinutes - 240) < 0.01)
   assert.ok(plan.stints.every(stint => stint.durationMinutes <= 40))
   assert.notEqual(plan.stints[0].kartId, plan.stints[1].kartId)
 })
@@ -79,6 +79,22 @@ test('adds stops when needed to satisfy per-driver maximum driving time', () => 
   assert.ok([...result.driverTotals.values()].every(total => total <= 75))
 })
 
+test('puts the final partial allocation in the last stint instead of an earlier slot', () => {
+  const plan = makePlan({
+    durationHours: 6,
+    category: 'PRO',
+    directionRestartMinutes: 180,
+  })
+  plan.stints = generateStrategy(plan)
+
+  const result = validateStrategy(plan)
+
+  assert.deepEqual(result.errors, [])
+  assert.equal(plan.stints.length, 14)
+  assert.equal(plan.stints[7].durationMinutes, 10)
+  assert.ok(plan.stints.at(-1).durationMinutes > 10)
+})
+
 test('enforces the official ten-minute minimum for 12-hour stints', () => {
   const plan = makePlan({
     durationHours: 12,
@@ -97,7 +113,7 @@ test('enforces the official ten-minute minimum for 12-hour stints', () => {
 
 test('shifts a pit toward forecast rain later without violating race rules', () => {
   const plan = makePlan({ raceStartLocal: '2026-04-04T08:12' })
-  plan.stints = generateStrategy(plan)
+  plan.stints = generateStrategy(plan, { balanceRemainderToFinal: false })
   const pitMinutes = TRACKS.find(track => track.id === plan.trackId).minPitSeconds / 60
   const boundary = getScheduleRows(plan.stints, pitMinutes)[5].pitEntryMinutes
   const raceStart = parseVenueLocalDateTime(plan.raceStartLocal, 'Europe/Sofia')
@@ -114,7 +130,7 @@ test('shifts a pit toward forecast rain later without violating race rules', () 
 
 test('moves the first pit into early rain before the forecast dries', () => {
   const plan = makePlan({ raceStartLocal: '2026-04-04T08:55' })
-  plan.stints = generateStrategy(plan)
+  plan.stints = generateStrategy(plan, { balanceRemainderToFinal: false })
   const pitMinutes = TRACKS.find(track => track.id === plan.trackId).minPitSeconds / 60
   const boundary = getScheduleRows(plan.stints, pitMinutes)[0].pitEntryMinutes
   const raceStart = parseVenueLocalDateTime(plan.raceStartLocal, 'Europe/Sofia')
@@ -131,7 +147,7 @@ test('moves the first pit into early rain before the forecast dries', () => {
 
 test('uses the saved race city timezone for rain adjustments while keeping the selected track rules', () => {
   const plan = makePlan({ raceStartLocal: '2026-04-04T08:12' })
-  plan.stints = generateStrategy(plan)
+  plan.stints = generateStrategy(plan, { balanceRemainderToFinal: false })
   const location = {
     city: 'New York',
     latitude: 40.7128,

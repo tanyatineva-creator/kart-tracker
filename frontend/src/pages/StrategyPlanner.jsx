@@ -225,13 +225,18 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
 
   function createStrategy() {
     try {
-      const generatedStints = generateStrategy(plan)
+      const generatedStints = generateStrategy(plan, {
+        balanceRemainderToFinal: !activeForecast,
+      })
       const weatherResult = activeForecast
         ? applyRainAwareStrategy({ ...plan, stints: generatedStints }, activeForecast, forecastLocation)
         : { stints: generatedStints, adjustments: [] }
+      const strategyStints = activeForecast && weatherResult.adjustments.length === 0
+        ? generateStrategy(plan)
+        : weatherResult.stints
       setPlan(current => ({
         ...current,
-        stints: weatherResult.stints,
+        stints: strategyStints,
         generatedSettings: settingsFor(current),
       }))
       setGenerationError('')
