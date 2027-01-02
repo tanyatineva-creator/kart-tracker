@@ -24,7 +24,7 @@ export function LanePerformance({
   const [savingLane, setSavingLane] = useState(null)
   const [removingKartId, setRemovingKartId] = useState(null)
   const [error, setError] = useState('')
-  const [settingsOpen, setSettingsOpen] = useState(lanes.length === 0)
+  const [settingsOpen, setSettingsOpen] = useState(true)
 
   const laneNames = lanes
   const waitingStops = pitStops.filter(stop =>
