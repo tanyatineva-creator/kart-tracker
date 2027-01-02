@@ -125,6 +125,28 @@ class LapComparisonServiceTest {
 
         assertEquals("PRO", comparison.categoryLabel());
         assertEquals(1, comparison.competitorsIncluded());
+        assertEquals(List.of("PRO", "GOLD", "SILVER"),
+                comparison.observedCategories().stream()
+                        .map(category -> category.name()).toList());
+    }
+
+    @Test
+    void returnsGenericObservedCategoriesWhenTimingColorsAreUnrecognized() {
+        RaceSession session = RaceSession.builder()
+                .id("session")
+                .kartNumber("42")
+                .timingSource(Lap.TimingSource.APEX_TIMING)
+                .build();
+        when(sessionRepository.findById("session")).thenReturn(Optional.of(session));
+        when(lapRepository.findBySessionIdOrderByLapNumberAsc("session")).thenReturn(List.of(
+                lap("42", 8, 65_000, "notc1"),
+                lap("12", 8, 60_000, "notc2")
+        ));
+
+        var comparison = lapComparisonService.compare("session", 3);
+
+        assertEquals(List.of("Category 1", "Category 2"),
+                comparison.observedCategories().stream().map(category -> category.name()).toList());
     }
 
     @Test

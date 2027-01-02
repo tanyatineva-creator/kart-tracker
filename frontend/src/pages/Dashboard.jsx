@@ -213,6 +213,7 @@ function AuthenticatedDashboard({ account, onLogout, authError }) {
                 setup={raceSetup}
                 onSave={saveRaceSetup}
                 liveRaceStartEstimate={liveRaceStartEstimate}
+                observedCategories={lapComparison?.observedCategories ?? []}
               />
             )}
             {tab === 'strategy' && (

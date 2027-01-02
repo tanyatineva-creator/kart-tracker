@@ -131,7 +131,7 @@ test('generates a manual-category strategy using saved rule overrides without ka
       firstStintMaxMinutes: 120,
       minDrivers: 2,
       maxDrivers: 2,
-      maxConsecutiveStintsPerDriver: 2,
+      changeDriverEveryStop: true,
       minimumPitTimeSeconds: 60,
       changeKartEveryStop: false,
     },
@@ -145,6 +145,7 @@ test('generates a manual-category strategy using saved rule overrides without ka
   plan.stints = generateStrategy(plan)
 
   assert.equal(getEffectiveRaceRules(plan).requiredChanges.Category, 1)
+  assert.equal(getEffectiveRaceRules(plan).maxConsecutiveStintsPerDriver, 1)
   assert.equal(getPlanDriverTimeLimits(plan, 2).maximum, 0)
   assert.equal(plan.stints.length, 2)
   assert.deepEqual(validateStrategy(plan).errors, [])

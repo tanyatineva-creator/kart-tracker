@@ -27,10 +27,16 @@ import {
 const STORAGE_KEY = 'karttracker.pit-strategy.v1'
 
 function createDefaultPlan(timeZone = TRACKS[0].timeZone, raceSetup = null) {
+  const categories = raceSetup?.blueprintId === 'manual'
+    ? (raceSetup.categoryOverrides?.categories?.length
+        ? raceSetup.categoryOverrides.categories
+        : ['Category'])
+    : ['PRO', 'GOLD', 'SILVER']
   return {
     durationHours: raceSetup?.durationHours ?? 6,
     blueprintId: raceSetup?.blueprintId ?? 'keb-2025',
-    category: raceSetup?.blueprintId === 'manual' ? 'Category' : 'PRO',
+    category: categories[0],
+    availableCategories: categories,
     ruleOverrides: {},
     trackId: raceSetup?.trackId ?? 'haskovo',
     raceStartLocal: getDefaultRaceStart(timeZone),
@@ -142,20 +148,19 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
     if (!raceSetup) return
     const setupTrack = TRACKS.find(item => item.id === raceSetup.trackId)
     const storedOverrides = raceSetup.categoryOverrides ?? {}
-    const category = raceSetup.blueprintId === 'manual'
-      ? 'Category'
-      : ['PRO', 'GOLD', 'SILVER'].includes(plan.category) ? plan.category : 'PRO'
+    const categories = raceSetup.blueprintId === 'manual'
+      ? (storedOverrides.categories?.length ? storedOverrides.categories : ['Category'])
+      : ['PRO', 'GOLD', 'SILVER']
     setPlan(current => ({
       ...current,
       durationHours: raceSetup.durationHours ?? current.durationHours,
       trackId: raceSetup.trackId ?? current.trackId,
       blueprintId: raceSetup.blueprintId ?? 'keb-2025',
-      category: raceSetup.blueprintId === 'manual'
-        ? 'Category'
-        : ['PRO', 'GOLD', 'SILVER'].includes(current.category) ? current.category : 'PRO',
+      category: categories.includes(current.category) ? current.category : categories[0],
+      availableCategories: categories,
       ruleOverrides: {
         ...(storedOverrides.rules ?? {}),
-        ...(storedOverrides[category] ?? {}),
+        ...(storedOverrides[categories.includes(current.category) ? current.category : categories[0]] ?? {}),
       },
       ...(raceSetup.raceStartAt && setupTrack
         ? { raceStartLocal: formatVenueDateTimeLocal(Date.parse(raceSetup.raceStartAt), setupTrack.timeZone) }
@@ -208,8 +213,7 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
     .sort((a, b) => Number(a.lapSeconds) - Number(b.lapSeconds))
   const driverLimits = getPlanDriverTimeLimits(plan, plan.drivers.filter(driver => driver.name.trim()).length)
   const pitSeconds = Number(plan.ruleOverrides.minimumPitTimeSeconds ?? track.minPitSeconds)
-  const dryLapReference = Number(plan.ruleOverrides.dryLapSeconds)
-    || (rankedKarts[0] ? Number(rankedKarts[0].lapSeconds) : 53.5)
+  const dryLapReference = Number(plan.ruleOverrides.dryLapSeconds) || 53.5
   const wetLapReference = Number(plan.ruleOverrides.wetLapSeconds) || 90
   const dryPitLapLoss = estimatePitLapLoss(pitSeconds, dryLapReference)
   const wetPitLapLoss = estimatePitLapLoss(pitSeconds, wetLapReference)
@@ -219,6 +223,18 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
     && !sameSettings(plan.generatedSettings, generatedSettings)
 
   function updatePlan(key, value) {
+    if (key === 'category') {
+      const categoryOverrides = raceSetup?.categoryOverrides ?? {}
+      setPlan(current => ({
+        ...current,
+        category: value,
+        ruleOverrides: {
+          ...(categoryOverrides.rules ?? {}),
+          ...(categoryOverrides[value] ?? {}),
+        },
+      }))
+      return
+    }
     setPlan(current => ({ ...current, [key]: value }))
   }
 
@@ -359,54 +375,22 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
 
       {loadWarning && <div className={styles.notice} role="status">{loadWarning}</div>}
 
-      <section className={styles.controlsCard} aria-labelledby="race-setup-heading">
+      <section className={styles.controlsCard} aria-labelledby="planning-settings-heading">
         <div className={styles.cardHeading}>
           <div>
-            <div className={styles.sectionKicker}>01 / RACE SETUP</div>
-            <h2 id="race-setup-heading">{plan.blueprintId === 'manual' ? 'Manual race rules' : 'Championship limits'}</h2>
+            <div className={styles.sectionKicker}>STRATEGY SETTINGS</div>
+            <h2 id="planning-settings-heading">Plan assumptions</h2>
+            <p>Race rules, circuit, and confirmed start are managed in Race Setup.</p>
           </div>
-          {plan.blueprintId !== 'manual' && <a
-            className={styles.ruleVersion}
-            href="https://docs.google.com/document/d/1kciMy0KYNTXv14EnyTMGL0Z7BLsp-JZc8kDVlkvAK78/edit?tab=t.0#heading=h.8j41yiue3vox"
-            target="_blank"
-            rel="noreferrer"
-          >
-            2025 regulation · Version 3 ↗
-          </a>}
         </div>
 
         <div className={styles.setupGrid}>
           <label className={styles.field}>
-            <span>Race duration</span>
-            {plan.blueprintId === 'manual'
-              ? <input type="number" min="1" max="48" step="1" value={durationHours}
-                  onChange={event => updatePlan('durationHours', Number(event.target.value))} />
-              : <select value={durationHours}
-                  onChange={event => updatePlan('durationHours', Number(event.target.value))}>
-                  {Object.keys(RACE_RULES).map(hours => (
-                    <option key={hours} value={hours}>{hours} hours</option>
-                  ))}
-                </select>}
-          </label>
-          <label className={styles.field}>
-            <span>Race start <small>{forecastLocationName} local time</small></span>
-            <input type="datetime-local" value={plan.raceStartLocal ?? ''}
-              onChange={event => updatePlan('raceStartLocal', event.target.value)} />
-          </label>
-          <label className={styles.field}>
             <span>Team category</span>
             <select value={plan.category} onChange={event => updatePlan('category', event.target.value)}>
-              {plan.blueprintId === 'manual'
-                ? <option value="Category">Category</option>
-                : ['PRO', 'GOLD', 'SILVER'].map(category => (
-                    <option key={category} value={category}>{category}</option>
-                  ))}
-            </select>
-          </label>
-          <label className={styles.field}>
-            <span>Circuit</span>
-            <select value={plan.trackId} onChange={event => updatePlan('trackId', event.target.value)}>
-              {TRACKS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {(plan.availableCategories ?? ['PRO', 'GOLD', 'SILVER']).map(category => (
+                <option key={category} value={category}>{category}</option>
+              ))}
             </select>
           </label>
           <label className={styles.field}>
@@ -436,19 +420,11 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
           </label>
         </div>
 
-        <div className={styles.ruleTiles}>
-          <RuleTile label="Max stint" value={`${rules.maxStint} min`} />
-          <RuleTile label="First stint cap" value={`${rules.firstStint?.[plan.category] ?? rules.maxStint} min`} />
-          <RuleTile label="Required pit stops" value={rules.requiredChanges[plan.category]} />
-          <RuleTile label="Minimum pit time" value={formatClock(
-            Number(plan.ruleOverrides.minimumPitTimeSeconds ?? track.minPitSeconds) / 60
-          )} />
-          <RuleTile label="Official stint minimum" value={rules.officialMinStint ? `${rules.officialMinStint} min` : 'None'} />
-        </div>
         <p className={styles.ruleNote}>
-          Pit entry is closed during the first {rules.pitClosureFirstMinutes ?? rules.pitClosureMinutes}
-          {' '}and final {rules.pitClosureLastMinutes ?? rules.pitClosureMinutes} minutes, and around the direction change.
-          Confirm the actual restart time with race control; it can move during the event.
+          {durationHours}-hour {plan.blueprintId === 'manual' ? 'manual' : 'KEB 2025'} race at {track.name}.
+          {raceSetup?.raceStartAt
+            ? ` Confirmed start: ${plan.raceStartLocal.replace('T', ' ')} (${forecastLocationName}).`
+            : ' Race start is not confirmed; confirm it in Race Setup.'}
         </p>
       </section>
 
@@ -779,15 +755,6 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
 function Summary({ label, value }) {
   return (
     <div className={styles.summary}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  )
-}
-
-function RuleTile({ label, value }) {
-  return (
-    <div className={styles.ruleTile}>
       <span>{label}</span>
       <strong>{value}</strong>
     </div>

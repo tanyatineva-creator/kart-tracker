@@ -5,6 +5,7 @@ export function RaceSetup({
   setup,
   onSave,
   liveRaceStartEstimate = null,
+  observedCategories = [],
 }) {
   const [durationHours, setDurationHours] = useState(setup?.durationHours ?? 6)
   const [blueprintId, setBlueprintId] = useState(setup?.blueprintId ?? 'keb-2025')
@@ -27,11 +28,20 @@ export function RaceSetup({
   }, [setup])
 
   function updateCategory(category, field, value) {
+    const nextValue = field === 'changeDriverEveryStop' || field === 'changeKartEveryStop'
+      ? value
+      : Number(value)
     setCategoryOverrides(current => ({
       ...current,
       [category]: {
         ...current[category],
-        [field]: Number(value),
+        [field]: nextValue,
+        ...(field === 'changeDriverEveryStop'
+          ? { maxConsecutiveStintsPerDriver: value
+              ? 1
+              : current[category]?.maxConsecutiveStintsPerDriver === 1 ? 2
+                : current[category]?.maxConsecutiveStintsPerDriver ?? 2 }
+          : {}),
       },
     }))
     setSaved(false)
@@ -49,10 +59,14 @@ export function RaceSetup({
   }
 
   function changeBlueprint(value) {
+    const enteringManual = value === 'manual' && blueprintId !== 'manual'
     setBlueprintId(value)
     setCategoryOverrides(value === 'manual'
       ? {
           ...categoryOverrides,
+          categories: enteringManual
+            ? ['Category']
+            : (categoryOverrides.categories?.length ? categoryOverrides.categories : ['Category']),
           Category: categoryOverrides.Category ?? {
             mandatoryStops: 0,
             maxStintMinutes: durationHours * 60,
@@ -60,6 +74,23 @@ export function RaceSetup({
           },
         }
       : categoryOverrides)
+    setSaved(false)
+  }
+
+  function importTimingCategories() {
+    const names = [...new Set(observedCategories.map(category => category.name).filter(Boolean))]
+    if (names.length === 0) return
+    setCategoryOverrides(current => {
+      const next = { ...current, categories: names }
+      for (const name of names) {
+        next[name] = current[name] ?? {
+          mandatoryStops: 0,
+          maxStintMinutes: durationHours * 60,
+          firstStintMaxMinutes: durationHours * 60,
+        }
+      }
+      return next
+    })
     setSaved(false)
   }
 
@@ -108,8 +139,13 @@ export function RaceSetup({
 
   const durationOptions = [3, 4, 6, 7, 8, 12, 24]
   const tracks = setup.tracks ?? []
-  const categories = blueprintId === 'manual' ? ['Category'] : ['PRO', 'GOLD', 'SILVER']
+  const categories = blueprintId === 'manual'
+    ? (categoryOverrides.categories?.length ? categoryOverrides.categories : ['Category'])
+    : ['PRO', 'GOLD', 'SILVER']
   const globalRules = categoryOverrides.rules ?? {}
+  const blueprint = setup.blueprint ?? {}
+  const closedPit = blueprint.closedPit ?? {}
+  const directionChange = closedPit.directionChange ?? {}
 
   return (
     <form className={styles.wrap} onSubmit={save}>
@@ -118,6 +154,16 @@ export function RaceSetup({
           <small>{blueprintId === 'manual' ? 'Manual race rules' : 'KEB 2025 blueprint'}</small>
           <h2>Race setup</h2>
         </div>
+        {blueprintId === 'keb-2025' && (
+          <a
+            className={styles.ruleVersion}
+            href="https://docs.google.com/document/d/1kciMy0KYNTXv14EnyTMGL0Z7BLsp-JZc8kDVlkvAK78/edit?tab=t.0#heading=h.8j41yiue3vox"
+            target="_blank"
+            rel="noreferrer"
+          >
+            2025 regulation · Version 3 ↗
+          </a>
+        )}
         <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save setup'}</button>
       </div>
 
@@ -133,14 +179,15 @@ export function RaceSetup({
           <span>Race duration</span>
           {blueprintId === 'manual'
             ? <input type="number" min="1" max="48" step="1" value={durationHours}
-                onChange={event => setDurationHours(Number(event.target.value))} />
-            : <select value={durationHours} onChange={event => setDurationHours(Number(event.target.value))}>
+                onChange={event => { setDurationHours(Number(event.target.value)); setSaved(false) }} />
+            : <select value={durationHours}
+                onChange={event => { setDurationHours(Number(event.target.value)); setSaved(false) }}>
                 {durationOptions.map(hours => <option key={hours} value={hours}>{hours} hours</option>)}
               </select>}
         </label>
         <label>
           <span>Track</span>
-          <select value={trackId} onChange={event => setTrackId(event.target.value)}>
+          <select value={trackId} onChange={event => { setTrackId(event.target.value); setSaved(false) }}>
             <option value="">Not selected</option>
             {tracks.map(track => <option key={track.id} value={track.id}>{track.name}</option>)}
           </select>
@@ -154,7 +201,7 @@ export function RaceSetup({
       <div className={styles.startConfirm}>
         <div>
           <button type="button" disabled={!liveRaceStartEstimate || saving}
-            onClick={() => setRaceStartAt(toDateTimeInput(liveRaceStartEstimate))}>
+            onClick={() => { setRaceStartAt(toDateTimeInput(liveRaceStartEstimate)); setSaved(false) }}>
             Use live lap-1 estimate
           </button>
           <button type="button" disabled={saving || !raceStartAt} onClick={confirmRaceStart}>
@@ -173,9 +220,18 @@ export function RaceSetup({
       <div className={styles.categoryGrid}>
         {categories.map(category => {
           const values = categoryOverrides[category] ?? {}
+          const changeDriverEveryStop = values.changeDriverEveryStop
+            ?? (category === 'SILVER' && blueprintId === 'keb-2025')
+          const maxConsecutive = values.maxConsecutiveStintsPerDriver
+            ?? (changeDriverEveryStop ? 1 : 2)
+          const observed = observedCategories.find(item => item.name === category)
+          const colorLabel = blueprintId === 'keb-2025'
+            ? ({ PRO: 'blue', GOLD: 'gold', SILVER: 'silver' }[category])
+            : observed?.timingColor
+          const colorClass = blueprintId === 'keb-2025' ? styles[`color${category}`] : ''
           return (
             <section key={category} className={styles.category}>
-              <h3>{category}</h3>
+              <h3>{category}{colorLabel && <small className={colorClass}> · {colorLabel}</small>}</h3>
               <label>
                 <span>Mandatory pit stops</span>
                 <input type="number" min="0" value={values.mandatoryStops ?? 0}
@@ -183,7 +239,7 @@ export function RaceSetup({
               </label>
               <label>
                 <span>Maximum stint (min)</span>
-                <input type="number" min="0" value={values.maxStintMinutes ?? 0}
+                <input type="number" min="1" value={values.maxStintMinutes ?? 0}
                   onChange={event => updateCategory(category, 'maxStintMinutes', event.target.value)} />
               </label>
               <label>
@@ -191,31 +247,58 @@ export function RaceSetup({
                 <input type="number" min="1" value={values.firstStintMaxMinutes ?? durationHours * 60}
                   onChange={event => updateCategory(category, 'firstStintMaxMinutes', event.target.value)} />
               </label>
+              <label>
+                <span>Maximum consecutive stints per driver</span>
+                <input type="number" min="1" value={maxConsecutive}
+                  disabled={changeDriverEveryStop}
+                  onChange={event => updateCategory(category, 'maxConsecutiveStintsPerDriver', event.target.value)} />
+              </label>
+              <label className={styles.checkbox}>
+                <input type="checkbox" checked={!!changeDriverEveryStop}
+                  onChange={event => updateCategory(category, 'changeDriverEveryStop', event.target.checked)} />
+                <span>Require a driver change at every stop</span>
+              </label>
+              <label className={styles.checkbox}>
+                <input type="checkbox" checked={values.changeKartEveryStop !== false}
+                  onChange={event => updateCategory(category, 'changeKartEveryStop', event.target.checked)} />
+                <span>Require a kart change at every stop</span>
+              </label>
             </section>
           )
         })}
       </div>
+      {blueprintId === 'manual' && (
+        <div className={styles.discoveredCategories}>
+          <div>
+            <strong>Live timing categories</strong>
+            <small>
+              {observedCategories.length > 0
+                ? `${observedCategories.length} categories detected from recent competitor laps.`
+                : 'Category data is not available yet.'}
+            </small>
+          </div>
+          <button type="button" disabled={observedCategories.length === 0}
+            onClick={importTimingCategories}>
+            Use detected categories
+          </button>
+        </div>
+      )}
 
       <section className={styles.category}>
         <h3>Race-wide rules</h3>
         <div className={styles.ruleGrid}>
-          <RuleField label="Minimum drivers" value={globalRules.minDrivers ?? 1} min="1" max="9" onChange={value => updateRule('minDrivers', value)} />
-          <RuleField label="Maximum drivers" value={globalRules.maxDrivers ?? 9} min="1" max="9" onChange={value => updateRule('maxDrivers', value)} />
+          <RuleField label="Minimum drivers" value={globalRules.minDrivers ?? blueprint.drivers?.min ?? 1} min="1" max="9" onChange={value => updateRule('minDrivers', value)} />
+          <RuleField label="Maximum drivers" value={globalRules.maxDrivers ?? blueprint.drivers?.max ?? 9} min="1" max="9" onChange={value => updateRule('maxDrivers', value)} />
           <RuleField label="Minimum driver time override (min; 0 = profile default)" value={globalRules.minDriverMinutes ?? 0} min="0" onChange={value => updateRule('minDriverMinutes', value)} />
           <RuleField label="Maximum driver time override (min; 0 = profile default)" value={globalRules.maxDriverMinutes ?? 0} min="0" onChange={value => updateRule('maxDriverMinutes', value)} />
-          <RuleField label="Maximum consecutive stints per driver" value={globalRules.maxConsecutiveStintsPerDriver ?? 2} min="1" onChange={value => updateRule('maxConsecutiveStintsPerDriver', value)} />
-          <RuleField label="Official minimum stint (min)" value={globalRules.officialMinStintMinutes ?? 0} min="0" onChange={value => updateRule('officialMinStintMinutes', value)} />
-          <RuleField label="Pit closure at race start (min)" value={globalRules.pitClosureFirstMinutes ?? 0} min="0" onChange={value => updateRule('pitClosureFirstMinutes', value)} />
-          <RuleField label="Pit closure at race finish (min)" value={globalRules.pitClosureLastMinutes ?? 0} min="0" onChange={value => updateRule('pitClosureLastMinutes', value)} />
+          <RuleField label="Official minimum stint (min)" value={globalRules.officialMinStintMinutes ?? blueprint.stintMinutes?.min ?? 0} min="0" onChange={value => updateRule('officialMinStintMinutes', value)} />
+          <RuleField label="Pit closure at race start (min)" value={globalRules.pitClosureFirstMinutes ?? closedPit.closedFirstMinutes ?? 0} min="0" onChange={value => updateRule('pitClosureFirstMinutes', value)} />
+          <RuleField label="Pit closure at race finish (min)" value={globalRules.pitClosureLastMinutes ?? closedPit.closedLastMinutes ?? 0} min="0" onChange={value => updateRule('pitClosureLastMinutes', value)} />
           <RuleField label="Minimum pit time (seconds)" value={globalRules.minimumPitTimeSeconds ?? tracks.find(track => track.id === trackId)?.minPitSeconds ?? 135} min="0" onChange={value => updateRule('minimumPitTimeSeconds', value)} />
           <RuleField label="Dry lap reference (seconds)" value={globalRules.dryLapSeconds ?? 53.5} min="1" onChange={value => updateRule('dryLapSeconds', value)} />
           <RuleField label="Wet lap reference (seconds)" value={globalRules.wetLapSeconds ?? 90} min="1" onChange={value => updateRule('wetLapSeconds', value)} />
-          <RuleField label="Direction-change buffer (min)" value={globalRules.directionBufferMinutes ?? 0} min="0" onChange={value => updateRule('directionBufferMinutes', value)} />
-          <label className={styles.checkbox}>
-            <input type="checkbox" checked={globalRules.changeKartEveryStop !== false}
-              onChange={event => updateRule('changeKartEveryStop', event.target.checked)} />
-            <span>Require a kart change at every stop</span>
-          </label>
+          <RuleField label="Direction-change closure before midpoint (min)" value={globalRules.directionBufferBeforeMinutes ?? directionChange.closedMinutesBeforeMiddle ?? 0} min="0" onChange={value => updateRule('directionBufferBeforeMinutes', value)} />
+          <RuleField label="Direction-change closure after restart (min)" value={globalRules.directionBufferAfterMinutes ?? directionChange.closedMinutesAfterRestart ?? 0} min="0" onChange={value => updateRule('directionBufferAfterMinutes', value)} />
         </div>
       </section>
 

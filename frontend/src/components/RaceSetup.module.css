@@ -35,6 +35,16 @@
   font-weight: 700;
 }
 
+.ruleVersion {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  text-decoration: none;
+}
+
+.ruleVersion:hover {
+  color: var(--amber);
+}
+
 .basicGrid, .categoryGrid {
   display: grid;
   gap: 0.75rem;
@@ -80,6 +90,52 @@
   margin: 0 0 0.2rem;
   color: var(--amber);
   font-size: 0.85rem;
+}
+
+.category h3 small {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+
+.colorPRO { color: #60a5fa !important; }
+.colorGOLD { color: #fbbf24 !important; }
+.colorSILVER { color: #cbd5e1 !important; }
+
+.discoveredCategories {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+}
+
+.discoveredCategories > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.discoveredCategories small {
+  color: var(--text-muted);
+}
+
+.discoveredCategories button {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border-lit);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+.discoveredCategories button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .ruleGrid {

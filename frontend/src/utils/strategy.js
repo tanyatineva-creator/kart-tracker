@@ -132,10 +132,11 @@ export function getEffectiveRaceRules(plan) {
     overrides.firstStintMaxMinutes,
     base.firstStint?.[category] ?? maxStint
   )
-  const maxConsecutive = numberOr(
-    overrides.maxConsecutiveStintsPerDriver,
-    category === 'SILVER' ? 1 : 2
-  )
+  const changeDriverEveryStop = overrides.changeDriverEveryStop ?? (category === 'SILVER')
+  const maxConsecutive = changeDriverEveryStop
+    ? 1
+    : numberOr(overrides.maxConsecutiveStintsPerDriver, 2)
+  const directionBuffer = numberOr(overrides.directionBufferMinutes, base.directionBufferMinutes)
   return {
     ...base,
     maxStint,
@@ -149,9 +150,18 @@ export function getEffectiveRaceRules(plan) {
     pitClosureMinutes: numberOr(overrides.pitClosureFirstMinutes, base.pitClosureMinutes),
     pitClosureFirstMinutes: numberOr(overrides.pitClosureFirstMinutes, base.pitClosureMinutes),
     pitClosureLastMinutes: numberOr(overrides.pitClosureLastMinutes, base.pitClosureMinutes),
-    directionBufferMinutes: numberOr(overrides.directionBufferMinutes, base.directionBufferMinutes),
+    directionBufferMinutes: directionBuffer,
+    directionBufferBeforeMinutes: numberOr(
+      overrides.directionBufferBeforeMinutes,
+      base.directionBufferBeforeMinutes ?? directionBuffer
+    ),
+    directionBufferAfterMinutes: numberOr(
+      overrides.directionBufferAfterMinutes,
+      base.directionBufferAfterMinutes ?? directionBuffer
+    ),
     officialMinStint: numberOr(overrides.officialMinStintMinutes, base.officialMinStint),
     maxConsecutiveStintsPerDriver: maxConsecutive,
+    changeDriverEveryStop,
     changeKartEveryStop: overrides.changeKartEveryStop !== false,
     minimumPitTimeSeconds: numberOr(overrides.minimumPitTimeSeconds, null),
   }
@@ -162,8 +172,8 @@ export function getPlanDriverTimeLimits(plan, driverCount) {
   const minimum = Number(plan.ruleOverrides?.minDriverMinutes)
   const maximum = Number(plan.ruleOverrides?.maxDriverMinutes)
   return {
-    minimum: Number.isFinite(minimum) ? minimum : defaults.minimum,
-    maximum: Number.isFinite(maximum) ? maximum : defaults.maximum,
+    minimum: Number.isFinite(minimum) && minimum > 0 ? minimum : defaults.minimum,
+    maximum: Number.isFinite(maximum) && maximum > 0 ? maximum : defaults.maximum,
   }
 }
 
@@ -188,12 +198,7 @@ function getPlanPitMinutes(plan, track) {
 }
 
 function getRainPitValue(plan, track) {
-  const kartLaps = plan.karts
-    .map(kart => Number(kart.lapSeconds))
-    .filter(seconds => Number.isFinite(seconds) && seconds > 0)
-    .sort((a, b) => a - b)
-  const inferredDryLap = kartLaps[0] ?? 53.5
-  const dryLap = Number(plan.ruleOverrides?.dryLapSeconds) || inferredDryLap
+  const dryLap = Number(plan.ruleOverrides?.dryLapSeconds) || 53.5
   const wetLap = Number(plan.ruleOverrides?.wetLapSeconds) || 90
   const pitSeconds = getPlanPitMinutes(plan, track) * 60
   return estimatePitLapLoss(pitSeconds, dryLap) - estimatePitLapLoss(pitSeconds, wetLap)
@@ -646,7 +651,7 @@ function getPitClosures(durationHours, rules, directionRestartMinutes) {
     },
     {
       start: midpoint - (rules.directionBufferBeforeMinutes ?? rules.directionBufferMinutes),
-      end: restart + rules.directionBufferMinutes,
+      end: restart + (rules.directionBufferAfterMinutes ?? rules.directionBufferMinutes),
     },
   ]
 }
@@ -851,7 +856,7 @@ export function validateStrategy(plan) {
     },
     {
       start: midpoint - (rules.directionBufferBeforeMinutes ?? rules.directionBufferMinutes),
-      end: restartTime + rules.directionBufferMinutes,
+      end: restartTime + (rules.directionBufferAfterMinutes ?? rules.directionBufferMinutes),
       label: 'direction-change closure',
     },
   ]

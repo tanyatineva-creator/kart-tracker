@@ -57,9 +57,10 @@ public class RaceController {
                     req.sessionName(),
                     req.timingUrl()
             );
-            if (req.raceDurationHours() != null) {
-                raceSetupService.initialize(session.getId(), req.raceDurationHours());
-            }
+            raceSetupService.initialize(
+                    session.getId(),
+                    req.raceDurationHours() == null ? 6 : req.raceDurationHours(),
+                    req.timingUrl());
             return ResponseEntity.ok(session);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(e.getMessage())));

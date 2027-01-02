@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,16 +50,20 @@ public class LapComparisonService {
                 ));
 
         Lap ownLastLap = latestLapByKart.get(session.getKartNumber());
-        if (ownLastLap == null || ownLastLap.getCategoryColor() == null) {
-            return new LapComparisonDto(true, null, null, false, topCount, 0,
-                    ownLastLap == null ? null : ownLastLap.getLapTimeMs(),
-                    null, null, List.of());
-        }
-
         List<String> observedColorClasses = latestLapByKart.values().stream()
                 .map(Lap::getCategoryColor)
                 .filter(color -> color != null && !color.isBlank())
+                .distinct()
+                .sorted()
                 .toList();
+        List<LapComparisonDto.ObservedCategory> observedCategories =
+                observedCategories(observedColorClasses);
+        if (ownLastLap == null || ownLastLap.getCategoryColor() == null) {
+            return new LapComparisonDto(true, null, null, false, topCount, 0,
+                    ownLastLap == null ? null : ownLastLap.getLapTimeMs(),
+                    null, null, List.of(), observedCategories);
+        }
+
         String categoryLabel = ApexCategoryClassifier
                 .categoryFor(ownLastLap.getCategoryColor(), observedColorClasses)
                 .orElse(null);
@@ -78,7 +83,7 @@ public class LapComparisonService {
         if (topCompetitors.isEmpty()) {
             return new LapComparisonDto(
                     true, ownLastLap.getCategoryColor(), categoryLabel, ownFastestInCategory, topCount, 0,
-                    ownLastLap.getLapTimeMs(), null, null, List.of());
+                    ownLastLap.getLapTimeMs(), null, null, List.of(), observedCategories);
         }
 
         long averageLapMs = Math.round(topCompetitors.stream()
@@ -103,12 +108,43 @@ public class LapComparisonService {
                 ownLastLap.getLapTimeMs(),
                 averageLapMs,
                 ownLastLap.getLapTimeMs() - averageLapMs,
-                competitors
+                competitors,
+                observedCategories
         );
     }
 
     private LapComparisonDto unavailable(int topCount) {
-        return new LapComparisonDto(false, null, null, false, topCount, 0, null, null, null, List.of());
+        return new LapComparisonDto(false, null, null, false, topCount, 0,
+                null, null, null, List.of(), List.of());
+    }
+
+    private List<LapComparisonDto.ObservedCategory> observedCategories(List<String> colors) {
+        Map<String, LapComparisonDto.ObservedCategory> categories = new LinkedHashMap<>();
+        for (int index = 0; index < colors.size(); index++) {
+            String color = colors.get(index);
+            String name = ApexCategoryClassifier.categoryFor(color, colors).orElse(null);
+            if (name == null) {
+                name = !color.regionMatches(true, 0, "notc", 0, 4)
+                        && color.matches("[a-zA-Z][a-zA-Z0-9 _-]*")
+                        ? color.trim()
+                        : "Category " + (index + 1);
+            }
+            categories.putIfAbsent(name, new LapComparisonDto.ObservedCategory(name, color));
+        }
+        return categories.values().stream()
+                .sorted(Comparator.<LapComparisonDto.ObservedCategory>comparingInt(
+                                category -> categoryOrder(category.name()))
+                        .thenComparing(LapComparisonDto.ObservedCategory::name))
+                .toList();
+    }
+
+    private int categoryOrder(String name) {
+        return switch (name) {
+            case "PRO" -> 0;
+            case "GOLD" -> 1;
+            case "SILVER" -> 2;
+            default -> 3;
+        };
     }
 
     private boolean sameCategory(

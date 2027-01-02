@@ -30,10 +30,11 @@ public class RaceSetupController {
     public ResponseEntity<?> getSetup(
             @PathVariable String id,
             @RequestAttribute(AuthFilter.ACCOUNT_ID_ATTRIBUTE) String accountId) {
-        if (raceSessionRepository.findByIdAndOwnerId(id, accountId).isEmpty()) {
+        var session = raceSessionRepository.findByIdAndOwnerId(id, accountId).orElse(null);
+        if (session == null) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok(toDto(raceSetupService.getOrInitialize(id)));
+        return ResponseEntity.ok(toDto(raceSetupService.getOrInitialize(id, session.getTimingUrl())));
     }
 
     @PutMapping("/api/sessions/{id}/setup")
