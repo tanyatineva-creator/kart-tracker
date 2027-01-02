@@ -73,7 +73,7 @@ function AuthenticatedDashboard({ account, onLogout, authError }) {
     startSession, finishSession, enterBox, exitBox, reload,
     assignLane, laneNames, saveLaneNames, addLaneKart, removeLaneKart, setLapPitFlag,
     lapComparison, comparisonTopCount, setComparisonTopCount, comparisonLoading,
-    raceSetup, saveRaceSetup,
+    raceSetup, saveRaceSetup, liveRaceStartEstimate,
   } = useRaceData()
 
   const [tab, setTab] = useState('live')
@@ -209,7 +209,11 @@ function AuthenticatedDashboard({ account, onLogout, authError }) {
               />
             )}
             {tab === 'race' && (
-              <RaceSetup setup={raceSetup} onSave={saveRaceSetup} />
+              <RaceSetup
+                setup={raceSetup}
+                onSave={saveRaceSetup}
+                liveRaceStartEstimate={liveRaceStartEstimate}
+              />
             )}
             {tab === 'strategy' && (
               <StrategyPlanner raceLocation={raceLocation} raceSetup={raceSetup} />

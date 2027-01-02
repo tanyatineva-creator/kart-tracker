@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import styles from './StrategyPlanner.module.css'
 import {
   applyRainAwareStrategy,
+  estimatePitLapLoss,
+  getEffectiveRaceRules,
+  getPlanDriverTimeLimits,
   RACE_RULES,
   TRACKS,
   formatClock,
   generateStrategy,
-  getDriverTimeLimits,
-  getFirstStintLimit,
   validateStrategy,
 } from '../utils/strategy'
 import {
@@ -17,6 +18,7 @@ import {
   getRaceForecastHours,
   getWeatherAt,
   getWeatherSymbol,
+  formatVenueDateTimeLocal,
   normalizeWeatherForecast,
   OPEN_METEO_URL,
   parseVenueLocalDateTime,
@@ -27,7 +29,9 @@ const STORAGE_KEY = 'karttracker.pit-strategy.v1'
 function createDefaultPlan(timeZone = TRACKS[0].timeZone, raceSetup = null) {
   return {
     durationHours: raceSetup?.durationHours ?? 6,
-    category: 'PRO',
+    blueprintId: raceSetup?.blueprintId ?? 'keb-2025',
+    category: raceSetup?.blueprintId === 'manual' ? 'Category' : 'PRO',
+    ruleOverrides: {},
     trackId: raceSetup?.trackId ?? 'haskovo',
     raceStartLocal: getDefaultRaceStart(timeZone),
     minPlannedStint: 10,
@@ -79,7 +83,9 @@ function createId(prefix) {
 function settingsFor(plan) {
   return {
     durationHours: Number(plan.durationHours),
+    blueprintId: plan.blueprintId,
     category: plan.category,
+    ruleOverrides: plan.ruleOverrides,
     trackId: plan.trackId,
     raceStartLocal: plan.raceStartLocal,
     minPlannedStint: Number(plan.minPlannedStint),
@@ -109,7 +115,7 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
   const [weatherState, setWeatherState] = useState({ status: 'loading', forecast: null, error: '', trackId: '' })
   const [currentTime, setCurrentTime] = useState(() => Date.now())
   const durationHours = Number(plan.durationHours)
-  const rules = RACE_RULES[durationHours] ?? RACE_RULES[6]
+  const rules = getEffectiveRaceRules(plan) ?? RACE_RULES[6]
   const track = TRACKS.find(item => item.id === plan.trackId) ?? TRACKS[0]
   const useRaceLocation = raceLocation
     && Number.isFinite(raceLocation.latitude)
@@ -134,12 +140,28 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
 
   useEffect(() => {
     if (!raceSetup) return
+    const setupTrack = TRACKS.find(item => item.id === raceSetup.trackId)
+    const storedOverrides = raceSetup.categoryOverrides ?? {}
+    const category = raceSetup.blueprintId === 'manual'
+      ? 'Category'
+      : ['PRO', 'GOLD', 'SILVER'].includes(plan.category) ? plan.category : 'PRO'
     setPlan(current => ({
       ...current,
       durationHours: raceSetup.durationHours ?? current.durationHours,
       trackId: raceSetup.trackId ?? current.trackId,
+      blueprintId: raceSetup.blueprintId ?? 'keb-2025',
+      category: raceSetup.blueprintId === 'manual'
+        ? 'Category'
+        : ['PRO', 'GOLD', 'SILVER'].includes(current.category) ? current.category : 'PRO',
+      ruleOverrides: {
+        ...(storedOverrides.rules ?? {}),
+        ...(storedOverrides[category] ?? {}),
+      },
+      ...(raceSetup.raceStartAt && setupTrack
+        ? { raceStartLocal: formatVenueDateTimeLocal(Date.parse(raceSetup.raceStartAt), setupTrack.timeZone) }
+        : {}),
     }))
-  }, [raceSetup?.durationHours, raceSetup?.trackId])
+  }, [raceSetup?.durationHours, raceSetup?.trackId, raceSetup?.blueprintId, raceSetup?.raceStartAt, raceSetup?.categoryOverrides])
 
   useEffect(() => {
     try {
@@ -181,12 +203,17 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
     return () => controller.abort()
   }, [forecastLocationKey, forecastLocation.latitude, forecastLocation.longitude, weatherReload])
 
-  const firstStintLimit = getFirstStintLimit(durationHours, plan.category)
-  const driverLimits = getDriverTimeLimits(durationHours, plan.drivers.filter(driver => driver.name.trim()).length)
-  const validation = validateStrategy(plan)
   const rankedKarts = [...plan.karts]
     .filter(kart => kart.name.trim() && Number(kart.lapSeconds) > 0)
     .sort((a, b) => Number(a.lapSeconds) - Number(b.lapSeconds))
+  const driverLimits = getPlanDriverTimeLimits(plan, plan.drivers.filter(driver => driver.name.trim()).length)
+  const pitSeconds = Number(plan.ruleOverrides.minimumPitTimeSeconds ?? track.minPitSeconds)
+  const dryLapReference = Number(plan.ruleOverrides.dryLapSeconds)
+    || (rankedKarts[0] ? Number(rankedKarts[0].lapSeconds) : 53.5)
+  const wetLapReference = Number(plan.ruleOverrides.wetLapSeconds) || 90
+  const dryPitLapLoss = estimatePitLapLoss(pitSeconds, dryLapReference)
+  const wetPitLapLoss = estimatePitLapLoss(pitSeconds, wetLapReference)
+  const validation = validateStrategy(plan)
   const generatedSettings = settingsFor(plan)
   const planNeedsRefresh = plan.stints.length > 0
     && !sameSettings(plan.generatedSettings, generatedSettings)
@@ -336,52 +363,50 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
         <div className={styles.cardHeading}>
           <div>
             <div className={styles.sectionKicker}>01 / RACE SETUP</div>
-            <h2 id="race-setup-heading">Championship limits</h2>
+            <h2 id="race-setup-heading">{plan.blueprintId === 'manual' ? 'Manual race rules' : 'Championship limits'}</h2>
           </div>
-          <a
+          {plan.blueprintId !== 'manual' && <a
             className={styles.ruleVersion}
             href="https://docs.google.com/document/d/1kciMy0KYNTXv14EnyTMGL0Z7BLsp-JZc8kDVlkvAK78/edit?tab=t.0#heading=h.8j41yiue3vox"
             target="_blank"
             rel="noreferrer"
           >
             2025 regulation · Version 3 ↗
-          </a>
+          </a>}
         </div>
 
         <div className={styles.setupGrid}>
           <label className={styles.field}>
             <span>Race duration</span>
-            <select
-              value={durationHours}
-              onChange={event => updatePlan('durationHours', Number(event.target.value))}
-            >
-              {Object.keys(RACE_RULES).map(hours => (
-                <option key={hours} value={hours}>{hours} hours</option>
-              ))}
-            </select>
+            {plan.blueprintId === 'manual'
+              ? <input type="number" min="1" max="48" step="1" value={durationHours}
+                  onChange={event => updatePlan('durationHours', Number(event.target.value))} />
+              : <select value={durationHours}
+                  onChange={event => updatePlan('durationHours', Number(event.target.value))}>
+                  {Object.keys(RACE_RULES).map(hours => (
+                    <option key={hours} value={hours}>{hours} hours</option>
+                  ))}
+                </select>}
           </label>
           <label className={styles.field}>
             <span>Race start <small>{forecastLocationName} local time</small></span>
-            <input
-              type="datetime-local"
-              value={plan.raceStartLocal ?? ''}
-              onChange={event => updatePlan('raceStartLocal', event.target.value)}
-            />
+            <input type="datetime-local" value={plan.raceStartLocal ?? ''}
+              onChange={event => updatePlan('raceStartLocal', event.target.value)} />
           </label>
           <label className={styles.field}>
-            <span>Category</span>
+            <span>Team category</span>
             <select value={plan.category} onChange={event => updatePlan('category', event.target.value)}>
-              <option value="PRO">PRO</option>
-              <option value="GOLD">GOLD</option>
-              <option value="SILVER">SILVER</option>
+              {plan.blueprintId === 'manual'
+                ? <option value="Category">Category</option>
+                : ['PRO', 'GOLD', 'SILVER'].map(category => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
             </select>
           </label>
           <label className={styles.field}>
             <span>Circuit</span>
             <select value={plan.trackId} onChange={event => updatePlan('trackId', event.target.value)}>
-              {TRACKS.map(item => (
-                <option key={item.id} value={item.id}>{item.name}</option>
-              ))}
+              {TRACKS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
           <label className={styles.field}>
@@ -413,13 +438,16 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
 
         <div className={styles.ruleTiles}>
           <RuleTile label="Max stint" value={`${rules.maxStint} min`} />
-          <RuleTile label="First stint cap" value={`${firstStintLimit} min`} />
+          <RuleTile label="First stint cap" value={`${rules.firstStint?.[plan.category] ?? rules.maxStint} min`} />
           <RuleTile label="Required pit stops" value={rules.requiredChanges[plan.category]} />
-          <RuleTile label="Minimum pit time" value={formatClock(track.minPitSeconds / 60)} />
+          <RuleTile label="Minimum pit time" value={formatClock(
+            Number(plan.ruleOverrides.minimumPitTimeSeconds ?? track.minPitSeconds) / 60
+          )} />
           <RuleTile label="Official stint minimum" value={rules.officialMinStint ? `${rules.officialMinStint} min` : 'None'} />
         </div>
         <p className={styles.ruleNote}>
-          Pit entry is closed during the first and final {rules.pitClosureMinutes} minutes, and around the direction change.
+          Pit entry is closed during the first {rules.pitClosureFirstMinutes ?? rules.pitClosureMinutes}
+          {' '}and final {rules.pitClosureLastMinutes ?? rules.pitClosureMinutes} minutes, and around the direction change.
           Confirm the actual restart time with race control; it can move during the event.
         </p>
       </section>
@@ -498,7 +526,10 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
 
         {weatherMessage && <div className={styles.weatherMessage} role="status">{weatherMessage}</div>}
         <p className={styles.weatherNote}>
-          Forecast-guided suggestions favor pit entries during wetter hours when the schedule remains legal; all stints stay editable.
+          Only race-window hours with more than 66% rain probability are considered wet. A pit costs about
+          {' '}{dryPitLapLoss?.toFixed(2)} laps dry vs {wetPitLapLoss?.toFixed(2)} laps wet
+          {' '}({dryLapReference.toFixed(1)} s dry / {wetLapReference.toFixed(1)} s wet reference pace).
+          Forecast-guided suggestions favor those hours when the schedule remains legal; all stints stay editable.
           Forecasts can change and are advisory. Source: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.
         </p>
       </section>
@@ -745,18 +776,18 @@ export function StrategyPlanner({ raceLocation = null, raceSetup = null }) {
   )
 }
 
-function RuleTile({ label, value }) {
+function Summary({ label, value }) {
   return (
-    <div className={styles.ruleTile}>
+    <div className={styles.summary}>
       <span>{label}</span>
       <strong>{value}</strong>
     </div>
   )
 }
 
-function Summary({ label, value }) {
+function RuleTile({ label, value }) {
   return (
-    <div className={styles.summary}>
+    <div className={styles.ruleTile}>
       <span>{label}</span>
       <strong>{value}</strong>
     </div>

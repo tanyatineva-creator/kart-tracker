@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.time.Instant;
 
 @RestController
 @RequiredArgsConstructor
@@ -45,19 +46,27 @@ public class RaceSetupController {
         }
         try {
             return ResponseEntity.ok(toDto(raceSetupService.update(
-                    id, request.durationHours(), request.categoryOverrides(), request.trackId())));
+                    id,
+                    request.durationHours(),
+                    request.categoryOverrides(),
+                    request.trackId(),
+                    request.blueprintId(),
+                    request.raceStartAt())));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
 
     private RaceSetupDto toDto(RaceSetup setup) {
-        JsonNode race = raceBlueprintService.getRace(setup.getDurationHours());
+        JsonNode race = "keb-2025".equals(setup.getBlueprintId())
+                ? raceBlueprintService.getRace(setup.getDurationHours())
+                : null;
         return new RaceSetupDto(
                 setup.getSessionId(),
                 setup.getDurationHours(),
                 setup.getBlueprintId(),
                 setup.getTrackId(),
+                setup.getRaceStartAt(),
                 race,
                 raceBlueprintService.getDocument().path("tracks"),
                 raceSetupService.categoryOverrides(setup));
@@ -66,13 +75,16 @@ public class RaceSetupController {
     public record UpdateRaceSetupRequest(
             Integer durationHours,
             JsonNode categoryOverrides,
-            String trackId) {}
+            String trackId,
+            String blueprintId,
+            Instant raceStartAt) {}
 
     public record RaceSetupDto(
             String sessionId,
             int durationHours,
             String blueprintId,
             String trackId,
+            Instant raceStartAt,
             JsonNode blueprint,
             JsonNode tracks,
             JsonNode categoryOverrides) {}

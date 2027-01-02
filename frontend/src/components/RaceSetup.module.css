@@ -57,7 +57,7 @@
   font-weight: 600;
 }
 
-.basicGrid select, .category input {
+.basicGrid select, .basicGrid input, .category input {
   min-height: 2.25rem;
   border: 1px solid var(--border-lit);
   border-radius: 4px;
@@ -80,6 +80,68 @@
   margin: 0 0 0.2rem;
   color: var(--amber);
   font-size: 0.85rem;
+}
+
+.ruleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.75rem;
+}
+
+.ruleGrid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.ruleGrid input[type="number"] {
+  min-height: 2.25rem;
+  border: 1px solid var(--border-lit);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  padding: 0.45rem 0.55rem;
+}
+
+.ruleGrid .checkbox {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+}
+
+.startConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.startConfirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.startConfirm button {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border-lit);
+  border-radius: 4px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.startConfirm button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.checkbox input {
+  accent-color: var(--amber);
 }
 
 .error, .success, .empty {

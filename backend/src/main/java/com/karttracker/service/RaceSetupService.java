@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -42,18 +43,35 @@ public class RaceSetupService {
 
     @Transactional
     public RaceSetup update(String sessionId, Integer durationHours,
-                            JsonNode categoryOverrides, String trackId) {
+                            JsonNode categoryOverrides, String trackId,
+                            String blueprintId, Instant raceStartAt) {
         if (durationHours == null) {
             throw new IllegalArgumentException("Race duration is required");
         }
-        raceBlueprintService.getRace(durationHours);
         RaceSetup setup = getOrInitialize(sessionId);
+        String resolvedBlueprintId = blueprintId == null || blueprintId.isBlank()
+                ? setup.getBlueprintId()
+                : blueprintId;
+        if (!"keb-2025".equals(resolvedBlueprintId) && !"manual".equals(resolvedBlueprintId)) {
+            throw new IllegalArgumentException("Unsupported race setup blueprint");
+        }
+        if ("keb-2025".equals(resolvedBlueprintId)) {
+            raceBlueprintService.getRace(durationHours);
+        } else if (durationHours < 1 || durationHours > 48) {
+            throw new IllegalArgumentException("Manual race duration must be between 1 and 48 hours");
+        }
         setup.setDurationHours(durationHours);
-        setup.setBlueprintId("keb-2025");
+        setup.setBlueprintId(resolvedBlueprintId);
         setup.setTrackId(trackId);
-        setup.setCategoryOverridesJson(serialize(categoryOverrides == null
-                ? categoryDefaults(raceBlueprintService.getRace(durationHours))
-                : categoryOverrides));
+        setup.setRaceStartAt(raceStartAt);
+        if (categoryOverrides != null) {
+            setup.setCategoryOverridesJson(serialize(categoryOverrides));
+        } else if ("keb-2025".equals(resolvedBlueprintId)) {
+            setup.setCategoryOverridesJson(serialize(
+                    categoryDefaults(raceBlueprintService.getRace(durationHours))));
+        } else if (setup.getCategoryOverridesJson() == null) {
+            setup.setCategoryOverridesJson(serialize(objectMapper.createObjectNode()));
+        }
         return raceSetupRepository.save(setup);
     }
 

@@ -10,6 +10,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Entity
 @Table(name = "race_setups")
 @Data
@@ -34,4 +36,7 @@ public class RaceSetup {
 
     @Column
     private String trackId;
+
+    @Column
+    private Instant raceStartAt;
 }

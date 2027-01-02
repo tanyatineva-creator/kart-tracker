@@ -14,3 +14,11 @@ export function dedupeLaps(laps) {
   }
   return [...lapsByKey.values()].sort((left, right) => left.lapNumber - right.lapNumber)
 }
+
+export function estimateRaceStartFromFirstLiveLap(lap) {
+  if (Number(lap?.lapNumber) !== 1 || !lap.timestamp) return null
+  const timestamp = Date.parse(lap.timestamp)
+  const lapTimeMs = Number(lap.lapTimeMs)
+  if (!Number.isFinite(timestamp) || !Number.isFinite(lapTimeMs) || lapTimeMs <= 0) return null
+  return new Date(timestamp - lapTimeMs).toISOString()
+}

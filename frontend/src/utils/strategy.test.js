@@ -2,7 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyRainAwareStrategy,
+  estimatePitLapLoss,
   generateStrategy,
+  getEffectiveRaceRules,
+  getPlanDriverTimeLimits,
   getScheduleRows,
   TRACKS,
   validateStrategy,
@@ -117,6 +120,59 @@ test('enforces the official ten-minute minimum for 12-hour stints', () => {
   assert.ok(result.errors.some(error => error.includes('official 10-minute minimum')))
 })
 
+test('generates a manual-category strategy using saved rule overrides without kart changes', () => {
+  const plan = makePlan({
+    durationHours: 2,
+    blueprintId: 'manual',
+    category: 'Category',
+    ruleOverrides: {
+      mandatoryStops: 1,
+      maxStintMinutes: 120,
+      firstStintMaxMinutes: 120,
+      minDrivers: 2,
+      maxDrivers: 2,
+      maxConsecutiveStintsPerDriver: 2,
+      minimumPitTimeSeconds: 60,
+      changeKartEveryStop: false,
+    },
+    drivers: [
+      { id: 'd1', name: 'Alex' },
+      { id: 'd2', name: 'Sam' },
+    ],
+    karts: [],
+  })
+
+  plan.stints = generateStrategy(plan)
+
+  assert.equal(getEffectiveRaceRules(plan).requiredChanges.Category, 1)
+  assert.equal(getPlanDriverTimeLimits(plan, 2).maximum, 0)
+  assert.equal(plan.stints.length, 2)
+  assert.deepEqual(validateStrategy(plan).errors, [])
+  assert.ok(Math.abs(validateStrategy(plan).scheduledMinutes - 120) < 0.01)
+})
+
+test('only shifts pit stops into race hours above 66% rain probability', () => {
+  const plan = makePlan({ raceStartLocal: '2026-04-04T08:12' })
+  plan.stints = generateStrategy(plan, { balanceRemainderToFinal: false })
+  const pitMinutes = TRACKS.find(track => track.id === plan.trackId).minPitSeconds / 60
+  const boundary = getScheduleRows(plan.stints, pitMinutes)[5].pitEntryMinutes
+  const raceStart = parseVenueLocalDateTime(plan.raceStartLocal, 'Europe/Sofia')
+  const nearBoundaryHour = Math.round((raceStart + (boundary + 10) * 60_000) / 3_600_000) * 3_600_000
+  const forecast = makeForecast(raceStart, [nearBoundaryHour], 66)
+
+  const result = applyRainAwareStrategy(plan, forecast)
+
+  assert.deepEqual(result.adjustments, [])
+})
+
+test('estimates pit time lost in dry and wet lap equivalents', () => {
+  const dryLoss = estimatePitLapLoss(135, 53.5)
+  const wetLoss = estimatePitLapLoss(135, 90)
+
+  assert.ok(Math.abs((dryLoss - wetLoss) - 1.0233644859813085) < 1e-10)
+  assert.equal(estimatePitLapLoss(135, 0), null)
+})
+
 test('shifts a pit toward forecast rain later without violating race rules', () => {
   const plan = makePlan({ raceStartLocal: '2026-04-04T08:12' })
   plan.stints = generateStrategy(plan, { balanceRemainderToFinal: false })
@@ -222,14 +278,14 @@ test('treats missing hourly weather values as unavailable rather than dry', () =
   assert.equal(getWeatherAt(forecast, Date.parse('2026-04-04T05:00:00Z')), null)
 })
 
-function makeForecast(startTimestamp, wetHours) {
+function makeForecast(startTimestamp, wetHours, probability = 90) {
   const firstHour = Math.floor(startTimestamp / 3_600_000) * 3_600_000
   const timestamps = Array.from({ length: 12 }, (_, index) => firstHour + (index - 2) * 3_600_000)
   const wet = new Set(wetHours)
   return normalizeWeatherForecast({
     hourly: {
       time: timestamps.map(timestamp => new Date(timestamp).toISOString().slice(0, 16)),
-      precipitation_probability: timestamps.map(timestamp => wet.has(timestamp) ? 90 : 0),
+      precipitation_probability: timestamps.map(timestamp => wet.has(timestamp) ? probability : 0),
       precipitation: timestamps.map(timestamp => wet.has(timestamp) ? 1 : 0),
       weather_code: timestamps.map(timestamp => wet.has(timestamp) ? 61 : 0),
     },

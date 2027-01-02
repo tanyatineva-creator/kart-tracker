@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { SessionsAPI, TimingAPI, PitAPI, LaneAPI, RaceAPI } from '../services/api'
 import { useSSE } from './useSSE'
-import { dedupeLaps, mergeLaps } from '../utils/laps'
+import { dedupeLaps, estimateRaceStartFromFirstLiveLap, mergeLaps } from '../utils/laps'
 
 export function useRaceData() {
   const [session, setSession]       = useState(null)
@@ -19,6 +19,7 @@ export function useRaceData() {
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState(null)
   const [raceSetup, setRaceSetup] = useState(null)
+  const [liveRaceStartEstimate, setLiveRaceStartEstimate] = useState(null)
 
   const refreshPitStops = useCallback(async (sessionId, kartNumber) => {
     const [ownStops, allStops] = await Promise.all([
@@ -53,6 +54,7 @@ export function useRaceData() {
         LaneAPI.getQueue(),
       ])
       setSession(active)
+      setLiveRaceStartEstimate(null)
       setLaneNames(configuredLanes)
       setKartPerformance(latestKartPerformance || [])
       setLaneKarts(availableKarts || [])
@@ -130,6 +132,8 @@ export function useRaceData() {
   useSSE(session?.id, {
     onLap: (lap) => {
       setLaps(prev => mergeLaps(prev, lap))
+      const estimate = estimateRaceStartFromFirstLiveLap(lap)
+      if (estimate) setLiveRaceStartEstimate(current => current ?? estimate)
       refreshLapComparison()
       // New laps change the "after the stop" averages, so refresh them
       if (session && pitStops.length > 0) {
@@ -178,6 +182,7 @@ export function useRaceData() {
       raceDurationHours,
     })
     setSession(newSession)
+    setLiveRaceStartEstimate(null)
     setLaps([])
     setPitStops([])
     setAllPitStops([])
@@ -273,6 +278,7 @@ export function useRaceData() {
     avgLapMs, bestLapMs, cleanLaps,
     lapComparison, comparisonTopCount, setComparisonTopCount, comparisonLoading,
     raceSetup,
+    liveRaceStartEstimate,
     // actions
     startSession, finishSession, enterBox, exitBox, addManualLap,
     assignLane, saveLaneNames, saveRaceSetup, addLaneKart, removeLaneKart,
